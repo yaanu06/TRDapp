@@ -19,6 +19,45 @@ async function request(url, options, token, operation) {
   return body;
 }
 
+async function requestStream(url, payload, token) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${token}`,
+      'content-type': 'application/json',
+      accept: 'text/event-stream',
+    },
+    body: JSON.stringify({ ...payload, store: false, stream: true }),
+  });
+  const raw = await response.text();
+  if (!response.ok) {
+    let detail = '';
+    try {
+      const body = JSON.parse(raw);
+      detail = body?.error?.message || body?.error?.code || body?.detail || body?.message || '';
+    } catch {}
+    throw new Error(`Chart analysis failed: ${detail || raw.slice(0, 220) || `HTTP ${response.status}`}`);
+  }
+  let text = '';
+  let completed = false;
+  for (const line of raw.split(/\r?\n/)) {
+    if (!line.startsWith('data:')) continue;
+    const value = line.slice(5).trim();
+    if (!value || value === '[DONE]') continue;
+    try {
+      const event = JSON.parse(value);
+      if (event.type === 'response.output_text.delta') text += event.delta || '';
+      if (event.type === 'response.failed') throw new Error(`Chart analysis failed: ${event.response?.error?.message || event.response?.error?.code || 'response failed'}`);
+      if (event.type === 'response.completed') completed = true;
+    } catch (error) {
+      if (error?.message?.startsWith('Chart analysis failed:')) throw error;
+    }
+  }
+  if (!completed) throw new Error('Chart analysis ended before completion.');
+  if (!text) throw new Error('Chart analysis completed without text.');
+  return text;
+}
+
 async function session() {
   const raw = await SecureStore.getItemAsync(SESSION_KEY);
   if (!raw) throw new Error('Connect ChatGPT first.');
@@ -46,8 +85,7 @@ export async function analyzeChartImages(symbol, chart4h, chart1h) {
   const catalog = await request(`${API}/models`, { headers: { accept: 'application/json' } }, active.accessToken, 'Model check');
   const model = catalog.models?.find((item) => item.visibility === 'list')?.slug;
   if (!model) throw new Error('No eligible ChatGPT model is available.');
-  const payload = { model, store: false, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 4H and 1H charts now.' }, { type: 'input_image', image_url: chart4h, detail: 'high' }, { type: 'input_image', image_url: chart1h, detail: 'high' }] }] };
-  const response = await request(`${API}/responses`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }, active.accessToken, 'Chart analysis');
-  const text = response.output_text || response.output?.flatMap((item) => item.content || []).map((item) => item.text || '').join('') || '';
+  const payload = { model, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 4H and 1H charts now.' }, { type: 'input_image', image_url: chart4h, detail: 'high' }, { type: 'input_image', image_url: chart1h, detail: 'high' }] }] };
+  const text = await requestStream(`${API}/responses`, payload, active.accessToken);
   return extract(text);
 }

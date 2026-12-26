@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>TRDapp - Chart Review</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div><p class="eyebrow">TRDAPP / VISUAL REVIEW</p><h1>Trade setup workspace</h1></div>
+    <button class="connect" id="connectButton" type="button">Connect with ChatGPT</button>
+  </header>
+  <main>
+    <section class="control-bar">
+      <div class="control-inputs"><label>Market <select id="symbolSelect"><option value="OANDA:XAUUSD">XAUUSD</option><option value="BITSTAMP:BTCUSD">BTCUSD</option><option value="OANDA:XAGUSD">XAGUSD</option><option value="OANDA:GBPUSD">GBPUSD</option><option value="OANDA:AUDUSD">AUDUSD</option><option value="OANDA:NZDUSD">NZDUSD</option></select></label><label class="daily-toggle"><input id="dailyContext" type="checkbox" /> Include 1D context</label></div>
+      <div class="status"><span class="dot"></span>AI not connected - chart review only</div>
+    </section>
+    <section class="notice" id="notice" hidden></section>
+    <section class="charts">
+      <article class="chart-card"><div class="chart-heading"><span>Higher-timeframe context</span><strong>4H</strong></div><iframe id="chart4h" title="4 hour TradingView chart"></iframe></article>
+      <article class="chart-card"><div class="chart-heading"><span>Setup and pending-entry review</span><strong>1H</strong></div><iframe id="chart1h" title="1 hour TradingView chart"></iframe></article>
+    </section>
+    <section class="review-grid">
+      <article class="review-card"><p class="eyebrow">ANALYSIS GATE</p><h2>What the AI must verify</h2><ol><li>Clear 4H trend-continuation or completed liquidity-sweep reversal.</li><li>A fresh, untouched 1H POI created by that exact move.</li><li>Entry at the proximal edge, structural invalidation, and real TP1 liquidity.</li><li>Minimum 1.70R to TP1. Otherwise the result is NO_TRADE.</li></ol></article>
+      <article class="review-card"><p class="eyebrow">AI RESULT</p><h2 id="aiTitle">Waiting for official connection</h2><p id="aiDescription">First verify your official ChatGPT plan connection. The later Analyze button will return only JSON: BUY_LIMIT, SELL_LIMIT, or NO_TRADE.</p><div class="actions"><button class="analyze" id="testConnectionButton" type="button" disabled>Test ChatGPT connection</button><button class="analyze" id="testVisionButton" type="button" disabled>Test chart vision</button><button class="analyze" id="analyzeButton" disabled>Analyze chart</button></div><pre class="analysis-output" id="analysisOutput" hidden></pre></article>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+{
+  "expo": {
+    "name": "TRDapp",
+    "slug": "trdapp",
+    "version": "0.1.0",
+    "orientation": "portrait",
+    "scheme": "trdapp",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "bundleIdentifier": "com.yaanu06.trdapp",
+      "supportsTablet": true,
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
+    },
+    "plugins": [
+      "expo-secure-store",
+      "expo-status-bar",
+      "expo-web-browser"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "1d627999-a0aa-4835-a4ef-b80eee8f1e0c"
+      }
+    },
+    "owner": "yaanu"
+  }
+}

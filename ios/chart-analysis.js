@@ -1,0 +1,48 @@
+import * as SecureStore from 'expo-secure-store';
+
+const SESSION_KEY = 'trdapp-chatgpt-session';
+const TOKEN_URL = 'https://auth.openai.com/api/accounts/oauth/token';
+const API = 'https://api.openai.com/v1';
+const KEYS = ['action', 'reason_code', 'grade', 'entry', 'stop_loss', 'tp1', 'tp2', 'tp3', 'risk', 'rr_tp1', 'confidence', 'poi_zone_low', 'poi_zone_high', 'dol_level', 'expiry_hours', 'htf_context', 'ltf_confirmation', 'citations', 'citations_verified', 'fail_reasons', 'reason', 'notes', 'watch_next'];
+
+const instructions = (symbol) => `You are a strict pending-limit reviewer for ${symbol}. Attached image 1 is 4H and image 2 is 1H. Use only visible chart facts. Return NO_TRADE unless one is visibly complete: (A) 4H impulse/break with the first untouched matching 1H FVG/order block, or (B) 4H liquidity sweep/rejection then opposing 1H displacement break with the first untouched matching POI. Reject a touched/old/unclear POI, unclear structure, invalid stop, or TP1 below 1.70R. Never move entry deeper to manufacture RR. Return exactly one json code block and no prose. Use exactly these keys: ${KEYS.join(', ')}.`;
+
+async function request(url, options, token) {
+  const response = await fetch(url, { ...options, headers: { ...(options.headers || {}), authorization: `Bearer ${token}` } });
+  const body = await response.json();
+  if (!response.ok) throw new Error(body?.error?.message || 'ChatGPT request failed.');
+  return body;
+}
+
+async function session() {
+  const raw = await SecureStore.getItemAsync(SESSION_KEY);
+  if (!raw) throw new Error('Connect ChatGPT first.');
+  const saved = JSON.parse(raw);
+  if (Date.now() < saved.expiresAt - 60_000) return saved;
+  if (!saved.refreshToken) throw new Error('ChatGPT session expired. Connect again.');
+  const response = await fetch(TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ grant_type: 'refresh_token', client_id: saved.clientId, refresh_token: saved.refreshToken, resource: API }).toString() });
+  const next = await response.json();
+  if (!response.ok || !next.access_token) throw new Error('ChatGPT session expired. Connect again.');
+  const updated = { ...saved, accessToken: next.access_token, refreshToken: next.refresh_token || saved.refreshToken, expiresAt: Date.now() + Number(next.expires_in || 0) * 1000 };
+  await SecureStore.setItemAsync(SESSION_KEY, JSON.stringify(updated));
+  return updated;
+}
+
+function extract(text) {
+  const match = text.match(/```json\s*([\s\S]*?)\s*```/i);
+  if (!match) throw new Error('AI did not return the required JSON block.');
+  const result = JSON.parse(match[1]);
+  if (Object.keys(result).length !== KEYS.length || KEYS.some((key) => !(key in result))) throw new Error('AI response did not match the trade contract.');
+  return result;
+}
+
+export async function analyzeChartImages(symbol, chart4h, chart1h) {
+  const active = await session();
+  const catalog = await request(`${API}/models`, { headers: { accept: 'application/json' } }, active.accessToken);
+  const model = catalog.models?.find((item) => item.visibility === 'list')?.slug;
+  if (!model) throw new Error('No eligible ChatGPT model is available.');
+  const payload = { model, store: false, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 4H and 1H charts now.' }, { type: 'input_image', image_url: chart4h, detail: 'high' }, { type: 'input_image', image_url: chart1h, detail: 'high' }] }] };
+  const response = await request(`${API}/responses`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }, active.accessToken);
+  const text = response.output_text || response.output?.flatMap((item) => item.content || []).map((item) => item.text || '').join('') || '';
+  return extract(text);
+}

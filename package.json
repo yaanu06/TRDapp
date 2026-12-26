@@ -1,0 +1,14 @@
+{
+  "name": "trdapp",
+  "version": "0.1.0",
+  "private": true,
+  "main": "electron-main.mjs",
+  "scripts": {
+    "start": "node server.js",
+    "desktop": "electron ."
+  },
+  "dependencies": {
+    "@siwc/local": "file:vendor/sign-in-with-chatgpt-devkit/packages/local",
+    "electron": "^40.0.0"
+  }
+}

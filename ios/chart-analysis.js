@@ -7,10 +7,15 @@ const KEYS = ['action', 'reason_code', 'grade', 'entry', 'stop_loss', 'tp1', 'tp
 
 const instructions = (symbol) => `You are a strict pending-limit reviewer for ${symbol}. Attached image 1 is 4H and image 2 is 1H. Use only visible chart facts. Return NO_TRADE unless one is visibly complete: (A) 4H impulse/break with the first untouched matching 1H FVG/order block, or (B) 4H liquidity sweep/rejection then opposing 1H displacement break with the first untouched matching POI. Reject a touched/old/unclear POI, unclear structure, invalid stop, or TP1 below 1.70R. Never move entry deeper to manufacture RR. Return exactly one json code block and no prose. Use exactly these keys: ${KEYS.join(', ')}.`;
 
-async function request(url, options, token) {
+async function request(url, options, token, operation) {
   const response = await fetch(url, { ...options, headers: { ...(options.headers || {}), authorization: `Bearer ${token}` } });
-  const body = await response.json();
-  if (!response.ok) throw new Error(body?.error?.message || 'ChatGPT request failed.');
+  const raw = await response.text();
+  let body = {};
+  try { body = raw ? JSON.parse(raw) : {}; } catch { body = {}; }
+  if (!response.ok) {
+    const detail = body?.error?.message || body?.error?.code || `HTTP ${response.status}`;
+    throw new Error(`${operation} failed: ${detail}`);
+  }
   return body;
 }
 
@@ -38,11 +43,11 @@ function extract(text) {
 
 export async function analyzeChartImages(symbol, chart4h, chart1h) {
   const active = await session();
-  const catalog = await request(`${API}/models`, { headers: { accept: 'application/json' } }, active.accessToken);
+  const catalog = await request(`${API}/models`, { headers: { accept: 'application/json' } }, active.accessToken, 'Model check');
   const model = catalog.models?.find((item) => item.visibility === 'list')?.slug;
   if (!model) throw new Error('No eligible ChatGPT model is available.');
   const payload = { model, store: false, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 4H and 1H charts now.' }, { type: 'input_image', image_url: chart4h, detail: 'high' }, { type: 'input_image', image_url: chart1h, detail: 'high' }] }] };
-  const response = await request(`${API}/responses`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }, active.accessToken);
+  const response = await request(`${API}/responses`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(payload) }, active.accessToken, 'Chart analysis');
   const text = response.output_text || response.output?.flatMap((item) => item.content || []).map((item) => item.text || '').join('') || '';
   return extract(text);
 }

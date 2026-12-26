@@ -34,6 +34,7 @@ export default function App() {
   const [chartsReady, setChartsReady] = useState(0);
   const [analyzing, setAnalyzing] = useState(false);
   const [analysis, setAnalysis] = useState(null);
+  const chart1d = useRef(null);
   const chart4h = useRef(null);
   const chart1h = useRef(null);
 
@@ -56,21 +57,22 @@ export default function App() {
     } catch (error) { setConnected(false); setConnection(error.message || 'Connection did not complete'); }
   };
   const analyze = async () => {
-    if (chartsReady < 2) { setAnalysis({ error: 'The live 4H and 1H charts are still loading. Wait a moment, then analyze.' }); return; }
+    if (chartsReady < 3) { setAnalysis({ error: 'The live 1D, 4H and 1H charts are still loading. Wait a moment, then analyze.' }); return; }
     try {
       setAnalyzing(true); setAnalysis(null);
-      const [image4h, image1h] = await Promise.all([chart4h.current.capture(), chart1h.current.capture()]);
-      setAnalysis(await analyzeChartImages(market.label, image4h, image1h));
+      const [image1d, image4h, image1h] = await Promise.all([chart1d.current.capture(), chart4h.current.capture(), chart1h.current.capture()]);
+      setAnalysis(await analyzeChartImages(market.label, image1d, image4h, image1h));
     } catch (error) { setAnalysis({ error: error.message || 'Analysis could not complete.' }); }
     finally { setAnalyzing(false); }
   };
 
   return <SafeAreaView style={styles.page}><StatusBar style="light" /><ScrollView contentContainerStyle={styles.content}>
-    <View style={styles.header}><Text style={styles.eyebrow}>TRDAPP / IOS VISUAL REVIEW</Text><Text style={styles.title}>Chart workspace</Text><Text style={styles.subtitle}>The review uses two live chart captures: 4H for context and 1H for the entry zone.</Text></View>
+    <View style={styles.header}><Text style={styles.eyebrow}>TRDAPP / IOS VISUAL REVIEW</Text><Text style={styles.title}>Chart workspace</Text><Text style={styles.subtitle}>The review uses 1D for macro bias, 4H for structure and 1H for the entry zone.</Text></View>
     <Text style={styles.label}>MARKET</Text><View style={styles.choices}>{MARKETS.map((item) => <Choice key={item.label} active={market.label === item.label} label={item.label} onPress={() => changeMarket(item)} />)}</View>
-    <ChartPanel market={market} label="4H CONTEXT" interval="240" viewRef={chart4h} onLoaded={() => setChartsReady((ready) => Math.min(2, ready + 1))} />
-    <ChartPanel market={market} label="1H ENTRY" interval="60" viewRef={chart1h} onLoaded={() => setChartsReady((ready) => Math.min(2, ready + 1))} />
-    <View style={styles.card}><Text style={styles.eyebrow}>ANALYSIS STATUS</Text><Text style={styles.cardTitle}>{connection}</Text><Text style={styles.copy}>No candles are invented and the app does not force a setup. It returns a pending limit only when the visible 4H/1H evidence satisfies the existing JSON contract.</Text><Pressable style={[styles.connect, connected && styles.connected]} onPress={connect}><Text style={styles.connectText}>{connected ? 'Reconnect ChatGPT' : 'Continue with ChatGPT'}</Text></Pressable><Pressable style={[styles.analyze, (analyzing || !connected) && styles.disabled]} onPress={analyze} disabled={analyzing || !connected}><Text style={styles.analyzeText}>{analyzing ? 'Capturing charts and analyzing…' : connected ? 'Analyze 4H + 1H charts' : 'Connect ChatGPT to analyze'}</Text></Pressable>{analyzing && <ActivityIndicator color="#3ae0bd" style={styles.spinner} />}</View>
+    <ChartPanel market={market} label="1D MACRO BIAS" interval="D" viewRef={chart1d} onLoaded={() => setChartsReady((ready) => Math.min(3, ready + 1))} />
+    <ChartPanel market={market} label="4H STRUCTURE" interval="240" viewRef={chart4h} onLoaded={() => setChartsReady((ready) => Math.min(3, ready + 1))} />
+    <ChartPanel market={market} label="1H ENTRY" interval="60" viewRef={chart1h} onLoaded={() => setChartsReady((ready) => Math.min(3, ready + 1))} />
+    <View style={styles.card}><Text style={styles.eyebrow}>ANALYSIS STATUS</Text><Text style={styles.cardTitle}>{connection}</Text><Text style={styles.copy}>No candles are invented and the app does not force a setup. It returns a pending limit only when 1D bias, 4H structure and 1H evidence satisfy the existing JSON contract.</Text><Pressable style={[styles.connect, connected && styles.connected]} onPress={connect}><Text style={styles.connectText}>{connected ? 'Reconnect ChatGPT' : 'Continue with ChatGPT'}</Text></Pressable><Pressable style={[styles.analyze, (analyzing || !connected) && styles.disabled]} onPress={analyze} disabled={analyzing || !connected}><Text style={styles.analyzeText}>{analyzing ? 'Capturing charts and analyzing…' : connected ? 'Analyze 1D + 4H + 1H charts' : 'Connect ChatGPT to analyze'}</Text></Pressable>{analyzing && <ActivityIndicator color="#3ae0bd" style={styles.spinner} />}</View>
     {analysis && <View style={styles.result}><Text style={styles.eyebrow}>{analysis.error ? 'ANALYSIS ERROR' : 'STRICT JSON RESULT'}</Text><Text selectable style={styles.json}>{analysis.error || JSON.stringify(analysis, null, 2)}</Text></View>}
   </ScrollView></SafeAreaView>;
 }

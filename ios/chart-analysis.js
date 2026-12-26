@@ -5,7 +5,7 @@ const TOKEN_URL = 'https://auth.openai.com/api/accounts/oauth/token';
 const API = 'https://api.openai.com/v1';
 const KEYS = ['action', 'reason_code', 'grade', 'entry', 'stop_loss', 'tp1', 'tp2', 'tp3', 'risk', 'rr_tp1', 'confidence', 'poi_zone_low', 'poi_zone_high', 'dol_level', 'expiry_hours', 'htf_context', 'ltf_confirmation', 'citations', 'citations_verified', 'fail_reasons', 'reason', 'notes', 'watch_next'];
 
-const instructions = (symbol) => `You are a strict pending-limit reviewer for ${symbol}. Attached image 1 is 4H and image 2 is 1H. Use only visible chart facts. Return NO_TRADE unless one is visibly complete: (A) 4H impulse/break with the first untouched matching 1H FVG/order block, or (B) 4H liquidity sweep/rejection then opposing 1H displacement break with the first untouched matching POI. Reject a touched/old/unclear POI, unclear structure, invalid stop, or TP1 below 1.70R. Never move entry deeper to manufacture RR. Return exactly one json code block and no prose. Use exactly these keys: ${KEYS.join(', ')}.`;
+const instructions = (symbol) => `You are a strict pending-limit reviewer for ${symbol}. Attached image 1 is 1D macro bias, image 2 is 4H structure, and image 3 is 1H entry. Use only visible chart facts. The 1D establishes macro direction and major liquidity; 4H must align with it unless a clear 4H reversal is visible. Return NO_TRADE unless one is visibly complete: (A) 4H impulse/break aligned with 1D and the first untouched matching 1H FVG/order block, or (B) 4H liquidity sweep/rejection then opposing 1H displacement break with the first untouched matching POI. Reject a touched/old/unclear POI, unclear structure, invalid stop, or TP1 below 1.70R. Never move entry deeper to manufacture RR. Return exactly one json code block and no prose. Use exactly these keys: ${KEYS.join(', ')}.`;
 
 async function request(url, options, token, operation) {
   const response = await fetch(url, { ...options, headers: { ...(options.headers || {}), authorization: `Bearer ${token}` } });
@@ -80,12 +80,12 @@ function extract(text) {
   return result;
 }
 
-export async function analyzeChartImages(symbol, chart4h, chart1h) {
+export async function analyzeChartImages(symbol, chart1d, chart4h, chart1h) {
   const active = await session();
   const catalog = await request(`${API}/models`, { headers: { accept: 'application/json' } }, active.accessToken, 'Model check');
   const model = catalog.models?.find((item) => item.visibility === 'list')?.slug;
   if (!model) throw new Error('No eligible ChatGPT model is available.');
-  const payload = { model, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 4H and 1H charts now.' }, { type: 'input_image', image_url: chart4h, detail: 'high' }, { type: 'input_image', image_url: chart1h, detail: 'high' }] }] };
+  const payload = { model, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 1D, 4H and 1H charts now.' }, { type: 'input_image', image_url: chart1d, detail: 'high' }, { type: 'input_image', image_url: chart4h, detail: 'high' }, { type: 'input_image', image_url: chart1h, detail: 'high' }] }] };
   const text = await requestStream(`${API}/responses`, payload, active.accessToken);
   return extract(text);
 }

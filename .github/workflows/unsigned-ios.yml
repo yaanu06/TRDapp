@@ -1,0 +1,63 @@
+name: Build unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ios/package-lock.json
+
+      - name: Install JavaScript dependencies
+        working-directory: ios
+        run: npm ci
+
+      - name: Generate the native iOS project
+        working-directory: ios
+        run: npx expo prebuild --platform ios --no-install --clean
+
+      - name: Install CocoaPods
+        working-directory: ios
+        run: pod install --project-directory=ios
+
+      - name: Compile without Apple signing
+        working-directory: ios
+        run: >-
+          xcodebuild
+          -workspace ios/TRDapp.xcworkspace
+          -scheme TRDapp
+          -configuration Release
+          -sdk iphoneos
+          -archivePath "$RUNNER_TEMP/TRDapp.xcarchive"
+          archive
+          CODE_SIGNING_ALLOWED=NO
+          CODE_SIGNING_REQUIRED=NO
+          CODE_SIGN_IDENTITY=""
+
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p "$RUNNER_TEMP/ipa/Payload"
+          cp -R "$RUNNER_TEMP/TRDapp.xcarchive/Products/Applications/TRDapp.app" "$RUNNER_TEMP/ipa/Payload/"
+          cd "$RUNNER_TEMP/ipa"
+          zip -qry TRDapp-unsigned.ipa Payload
+
+      - name: Upload unsigned IPA
+        uses: actions/upload-artifact@v4
+        with:
+          name: TRDapp-unsigned-ipa
+          path: ${{ runner.temp }}/ipa/TRDapp-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7

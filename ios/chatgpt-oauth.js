@@ -2,12 +2,12 @@ import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import * as WebBrowser from 'expo-web-browser';
 import TcpSocket from 'react-native-tcp-socket';
-import { createRemoteJWKSet, jwtVerify } from 'jose';
+import QuickCrypto from 'react-native-quick-crypto';
 
 const AUTHORITY = 'https://auth.openai.com/api/accounts/authorize';
 const SCOPES = 'openid profile email offline_access resource.invoke chatgpt.tokens.use.direct';
 const TOKEN_URL = 'https://auth.openai.com/api/accounts/oauth/token';
-const JWKS = createRemoteJWKSet(new URL('https://auth.openai.com/.well-known/jwks.json'));
+if (!globalThis.crypto?.subtle) globalThis.crypto = QuickCrypto.webcrypto || QuickCrypto;
 
 const base64Url = (value) => value.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
 const random = async () => {
@@ -87,7 +87,9 @@ export async function completeChatGPTSignIn(callback) {
   const response = await fetch(TOKEN_URL, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: body.toString() });
   const token = await response.json();
   if (!response.ok || !token.access_token || !token.id_token) throw new Error('ChatGPT did not grant the required plan credentials.');
-  const identity = await jwtVerify(token.id_token, JWKS, { issuer: 'https://auth.openai.com', audience: callback.clientId, nonce: callback.nonce });
+  const { createRemoteJWKSet, jwtVerify } = await import('jose');
+  const jwks = createRemoteJWKSet(new URL('https://auth.openai.com/.well-known/jwks.json'));
+  const identity = await jwtVerify(token.id_token, jwks, { issuer: 'https://auth.openai.com', audience: callback.clientId, nonce: callback.nonce });
   const scopes = String(token.scope || '').split(/\s+/);
   if (!scopes.includes('chatgpt.tokens.use.direct')) throw new Error('ChatGPT account connected, but plan usage was not granted.');
   const record = { clientId: callback.clientId, accessToken: token.access_token, refreshToken: token.refresh_token, expiresAt: Date.now() + Number(token.expires_in || 0) * 1000, idToken: token.id_token, email: identity.payload.email || '', scopes };

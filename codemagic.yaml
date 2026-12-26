@@ -1,0 +1,42 @@
+workflows:
+  trdapp_unsigned_ios:
+    name: TRDapp unsigned iOS IPA
+    instance_type: mac_mini_m2
+    max_build_duration: 90
+    environment:
+      node: 22
+      xcode: 26.2
+    scripts:
+      - name: Install JavaScript dependencies
+        script: |
+          cd ios
+          npm ci
+      - name: Generate the native iOS project
+        script: |
+          cd ios
+          npx expo prebuild --platform ios --no-install --clean
+      - name: Install CocoaPods
+        script: |
+          cd ios
+          pod install --project-directory=ios
+      - name: Compile unsigned iPhone app
+        script: |
+          cd ios
+          xcodebuild \
+            -workspace ios/TRDapp.xcworkspace \
+            -scheme TRDapp \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath "$CM_BUILD_DIR/TRDapp.xcarchive" \
+            archive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+      - name: Package unsigned IPA
+        script: |
+          mkdir -p "$CM_BUILD_DIR/ipa/Payload"
+          cp -R "$CM_BUILD_DIR/TRDapp.xcarchive/Products/Applications/TRDapp.app" "$CM_BUILD_DIR/ipa/Payload/"
+          cd "$CM_BUILD_DIR/ipa"
+          zip -qry TRDapp-unsigned.ipa Payload
+    artifacts:
+      - $CM_BUILD_DIR/ipa/TRDapp-unsigned.ipa

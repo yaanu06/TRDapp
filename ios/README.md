@@ -4,6 +4,8 @@ Native iPhone delivery project for the validated local chart-analysis workflow.
 
 The iOS build includes native WebCrypto so OpenAI ID tokens are signature-verified on device.
 
+Builds use GitHub's macOS runner and package an unsigned IPA for the existing signer.
+
 ## Implemented flow
 
 1. Official Sign in with ChatGPT through the iPhone system browser.

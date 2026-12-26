@@ -30,7 +30,10 @@
     "updates": {
       "url": "https://u.expo.dev/1d627999-a0aa-4835-a4ef-b80eee8f1e0c",
       "checkAutomatically": "ON_LOAD",
-      "fallbackToCacheTimeout": 0
+      "fallbackToCacheTimeout": 0,
+      "requestHeaders": {
+        "expo-channel-name": "preview"
+      }
     },
     "android": {}
   }

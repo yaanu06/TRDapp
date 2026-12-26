@@ -23,8 +23,21 @@ export async function getHostId() {
   return created;
 }
 
+export async function getChatGPTConnection() {
+  const raw = await SecureStore.getItemAsync('trdapp-chatgpt-session');
+  if (!raw) return null;
+  try {
+    const saved = JSON.parse(raw);
+    if (!saved.clientId || !saved.accessToken || !saved.scopes?.includes('chatgpt.tokens.use.direct')) return null;
+    return saved;
+  } catch {
+    return null;
+  }
+}
+
 export async function beginChatGPTSignIn() {
   const hostId = await getHostId();
+  const existing = await getChatGPTConnection();
   const state = await random();
   const nonce = await random();
   const verifier = await random();
@@ -33,7 +46,11 @@ export async function beginChatGPTSignIn() {
   await new Promise((resolve, reject) => { server.once('error', reject); server.listen({ host: '127.0.0.1', port: 0 }, resolve); });
   const port = server.address().port;
   const redirectUri = `http://127.0.0.1:${port}/auth/callback`;
-  const query = new URLSearchParams({ client_id: 'dynamic_agent_client', agent_name_hint: 'TRDapp', ext_agent_host_id: hostId, response_type: 'code', redirect_uri: redirectUri, scope: SCOPES, resource: 'https://api.openai.com/v1', state, nonce, code_challenge_method: 'S256', code_challenge: challenge });
+  const clientId = existing?.clientId || 'dynamic_agent_client';
+  const query = new URLSearchParams({ client_id: clientId, ext_agent_host_id: hostId, response_type: 'code', redirect_uri: redirectUri, scope: SCOPES, resource: 'https://api.openai.com/v1', state, nonce, code_challenge_method: 'S256', code_challenge: challenge });
+  if (!existing) query.set('agent_name_hint', 'TRDapp');
+  if (existing?.idToken) query.set('id_token_hint', existing.idToken);
+  if (existing?.email) query.set('login_hint', existing.email);
   const callback = new Promise((resolve, reject) => {
     let settled = false;
     const finish = (error, value) => {
@@ -54,7 +71,8 @@ export async function beginChatGPTSignIn() {
           const received = new URL(`http://127.0.0.1${path}`);
           if (received.pathname !== '/auth/callback') return finish(new Error('Unexpected ChatGPT sign-in callback.'));
           if (received.searchParams.get('state') !== state) return finish(new Error('Sign-in state did not match.'));
-          finish(null, { code: received.searchParams.get('code'), clientId: received.searchParams.get('client_id'), verifier, redirectUri, nonce });
+          if (received.searchParams.get('error')) return finish(new Error(received.searchParams.get('error_description') || 'ChatGPT plan usage was not approved.'));
+          finish(null, { code: received.searchParams.get('code'), clientId: received.searchParams.get('client_id') || (existing?.clientId || ''), verifier, redirectUri, nonce });
         } catch { finish(new Error('ChatGPT sign-in callback could not be read.')); }
       });
     });

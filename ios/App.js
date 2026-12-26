@@ -60,6 +60,7 @@ export default function App() {
     if (chartsReady < 3) { setAnalysis({ error: 'The live 1D, 4H and 1H charts are still loading. Wait a moment, then analyze.' }); return; }
     try {
       setAnalyzing(true); setAnalysis(null);
+      await new Promise((resolve) => setTimeout(resolve, 2500));
       const [image1d, image4h, image1h] = await Promise.all([chart1d.current.capture(), chart4h.current.capture(), chart1h.current.capture()]);
       setAnalysis(await analyzeChartImages(market.label, image1d, image4h, image1h));
     } catch (error) { setAnalysis({ error: error.message || 'Analysis could not complete.' }); }

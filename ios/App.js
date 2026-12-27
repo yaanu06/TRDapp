@@ -79,7 +79,7 @@ export default function App() {
     finally { setAnalyzing(false); }
   };
 
-  return <SafeAreaView style={styles.page}><StatusBar style="light" /><ScrollView contentContainerStyle={styles.content}>
+  return <SafeAreaView style={styles.page}><StatusBar style="light" /><ScrollView contentContainerStyle={styles.content} removeClippedSubviews={false}>
     <View style={styles.header}><Text style={styles.eyebrow}>TRDAPP / IOS VISUAL REVIEW</Text><Text style={styles.title}>Chart workspace</Text><Text style={styles.subtitle}>The review uses 1D for macro bias, 4H for structure and 1H for the entry zone.</Text></View>
     <Text style={styles.label}>MARKET</Text><View style={styles.choices}>{MARKETS.map((item) => <Choice key={item.label} active={market.label === item.label} label={item.label} onPress={() => changeMarket(item)} />)}</View>
     <ChartPanel market={market} label="1D MACRO BIAS" interval="D" viewRef={chart1d} onLoaded={() => setChartsReady((ready) => Math.min(3, ready + 1))} />

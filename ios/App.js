@@ -21,7 +21,7 @@ function ChartPanel({ market, label, interval, viewRef, onLoaded }) {
   const source = useMemo(() => ({ uri: chartUrl(market.symbol, interval) }), [market.symbol, interval]);
   return <View style={styles.chartCard}>
     <View style={styles.chartTitle}><Text style={styles.chartTitleText}>{market.label}</Text><Text style={styles.chartTimeframe}>{label}</Text></View>
-    <ViewShot ref={viewRef} style={styles.shot} options={{ format: 'jpg', quality: 0.72, result: 'data-uri' }}>
+    <ViewShot ref={viewRef} style={styles.shot} options={{ format: 'jpg', quality: 0.48, width: 900, height: 620, result: 'data-uri' }}>
       <WebView source={source} style={styles.chart} javaScriptEnabled domStorageEnabled onLoadEnd={onLoaded} />
     </ViewShot>
   </View>;

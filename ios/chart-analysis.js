@@ -85,7 +85,7 @@ export async function analyzeChartImages(symbol, chart1d, chart4h, chart1h) {
   const catalog = await request(`${API}/models`, { headers: { accept: 'application/json' } }, active.accessToken, 'Model check');
   const model = catalog.models?.find((item) => item.visibility === 'list')?.slug;
   if (!model) throw new Error('No eligible ChatGPT model is available.');
-  const payload = { model, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 1D, 4H and 1H charts now.' }, { type: 'input_image', image_url: chart1d, detail: 'high' }, { type: 'input_image', image_url: chart4h, detail: 'high' }, { type: 'input_image', image_url: chart1h, detail: 'high' }] }] };
+  const payload = { model, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 1D, 4H and 1H charts now.' }, { type: 'input_image', image_url: chart1d, detail: 'auto' }, { type: 'input_image', image_url: chart4h, detail: 'auto' }, { type: 'input_image', image_url: chart1h, detail: 'auto' }] }] };
   const text = await requestStream(`${API}/responses`, payload, active.accessToken);
   return extract(text);
 }

@@ -27,6 +27,19 @@ function ChartPanel({ market, label, interval, viewRef, onLoaded }) {
   </View>;
 }
 
+const wait = (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+async function captureDailyChart(ref) {
+  let best = '';
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await wait(2200);
+    const image = await ref.current.capture();
+    if (image.length > best.length) best = image;
+  }
+  if (best.length < 20_000) throw new Error('The 1D chart is not rendered yet. Wait for visible daily candles, then analyze again.');
+  return best;
+}
+
 export default function App() {
   const [market, setMarket] = useState(MARKETS[0]);
   const [connection, setConnection] = useState('Not connected');
@@ -60,8 +73,7 @@ export default function App() {
     if (chartsReady < 3) { setAnalysis({ error: 'The live 1D, 4H and 1H charts are still loading. Wait a moment, then analyze.' }); return; }
     try {
       setAnalyzing(true); setAnalysis(null);
-      await new Promise((resolve) => setTimeout(resolve, 2500));
-      const [image1d, image4h, image1h] = await Promise.all([chart1d.current.capture(), chart4h.current.capture(), chart1h.current.capture()]);
+      const [image1d, image4h, image1h] = await Promise.all([captureDailyChart(chart1d), chart4h.current.capture(), chart1h.current.capture()]);
       setAnalysis(await analyzeChartImages(market.label, image1d, image4h, image1h));
     } catch (error) { setAnalysis({ error: error.message || 'Analysis could not complete.' }); }
     finally { setAnalyzing(false); }

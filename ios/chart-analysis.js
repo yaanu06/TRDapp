@@ -115,7 +115,8 @@ function promoteFromCandidates(result) {
   const ltf = result.ltf_confirmation || {};
   const currentPrice = toNum(ltf.current_price);
   const htf = result.htf_context || {};
-  const bias = String(htf.directional_bias ?? (String(htf.alignment || '').includes('BEARISH') ? 'BEARISH' : String(htf.alignment || '').includes('BULLISH') ? 'BULLISH' : htf.daily_bias ?? htf.four_hour_bias) || '').toUpperCase();
+  const fallbackBias = String(htf.alignment || '').includes('BEARISH') ? 'BEARISH' : String(htf.alignment || '').includes('BULLISH') ? 'BULLISH' : (htf.daily_bias ?? htf.four_hour_bias);
+  const bias = String(htf.directional_bias ?? fallbackBias ?? '').toUpperCase();
   if (currentPrice == null || !['BEARISH', 'BULLISH'].includes(bias)) return result;
   const candidates = (Array.isArray(ltf.poi_candidates) ? ltf.poi_candidates : []).filter((candidate) => {
     const low = toNum(candidate.low); const high = toNum(candidate.high); const touchPct = toNum(candidate.touch_pct);

@@ -5,7 +5,13 @@ const TOKEN_URL = 'https://auth.openai.com/api/accounts/oauth/token';
 const API = 'https://api.openai.com/v1';
 const KEYS = ['action', 'reason_code', 'grade', 'entry', 'stop_loss', 'tp1', 'tp2', 'tp3', 'risk', 'rr_tp1', 'confidence', 'poi_zone_low', 'poi_zone_high', 'dol_level', 'expiry_hours', 'htf_context', 'ltf_confirmation', 'citations', 'citations_verified', 'fail_reasons', 'reason', 'notes', 'watch_next'];
 
-const instructions = (symbol) => `You are a strict pending-limit reviewer for ${symbol}. Attached image 1 is 1D macro bias, image 2 is 4H structure, and image 3 is 1H entry. Use only visible chart facts. The 1D establishes macro direction and major liquidity; 4H must align with it unless a clear 4H reversal is visible. Return NO_TRADE unless one is visibly complete: (A) 4H impulse/break aligned with 1D and the first untouched matching 1H FVG/order block, or (B) 4H liquidity sweep/rejection then opposing 1H displacement break with the first untouched matching POI. Reject a touched/old/unclear POI, unclear structure, invalid stop, or TP1 below 1.70R. Never move entry deeper to manufacture RR. Return exactly one json code block and no prose. Use exactly these keys: ${KEYS.join(', ')}.`;
+const instructions = (symbol) => `You are a market-structure extractor and pending-limit setup proposer for ${symbol}. Attached images: image 1 is 1D macro bias, image 2 is 4H structure, and image 3 is 1H entry. Use only visible chart facts. Do not calculate final R:R; the app validates R:R in JavaScript.
+
+Definitions: A 1H POI is valid if price has not closed through it. Wick mitigation up to 20% of zone height is acceptable. Prefer the first retest after displacement. If the first POI was mitigated but held, you may use the next fresh POI from the most recent displacement leg. Setup A is a 4H impulse/break aligned with 1D plus a matching fresh 1H FVG/order block. Setup B is a 4H liquidity sweep/rejection plus opposing 1H displacement break plus a fresh matching POI. Do not reject solely because exact 1.70R cannot be verified from pixels; output structural levels and let JavaScript validate R:R. List multiple visible liquidity targets in liquidity_targets. Never move entry deeper only to manufacture R:R.
+
+Inside ltf_confirmation always include current_price, poi_candidates, and liquidity_targets. poi_candidates must be an array of objects with tf, type, low, high, touched, touch_pct, after_displacement, swing_high, and swing_low. If a valid setup exists, set action to SELL_LIMIT or BUY_LIMIT and fill the trade fields. If no valid setup exists, set action to NO_TRADE but still fill candidate and liquidity fields when visible.
+
+Return exactly one json code block and no prose. Use exactly these 23 top-level keys: ${KEYS.join(', ')}.`;
 
 async function request(url, options, token, operation) {
   const response = await fetch(url, { ...options, headers: { ...(options.headers || {}), authorization: `Bearer ${token}` } });
@@ -80,6 +86,33 @@ function extract(text) {
   return result;
 }
 
+const toNum = (value) => Number.isFinite(Number(value)) ? Number(value) : null;
+const round = (value, digits = 2) => Math.round(value * (10 ** digits)) / (10 ** digits);
+const rejectWith = (result, code, reason) => ({ ...result, action: 'NO_TRADE', reason_code: code, grade: 'REJECTED', entry: null, stop_loss: null, tp1: null, tp2: null, tp3: null, risk: 0, rr_tp1: null, reason: reason || result.reason });
+
+function promoteFromCandidates(result) {
+  const ltf = result.ltf_confirmation || {};
+  const currentPrice = toNum(ltf.current_price);
+  const bias = String(result.htf_context?.directional_bias || '').toUpperCase();
+  if (currentPrice == null || !['BEARISH', 'BULLISH'].includes(bias)) return result;
+  const candidates = (Array.isArray(ltf.poi_candidates) ? ltf.poi_candidates : []).filter((candidate) => {
+    const low = toNum(candidate.low); const high = toNum(candidate.high); const touchPct = toNum(candidate.touch_pct);
+    return String(candidate.tf || '').toUpperCase() === '1H' && low != null && high != null && high > low && candidate.after_displacement === true && (candidate.touched === false || (touchPct != null && touchPct <= 20));
+  });
+  candidates.sort((a, b) => (String(a.type).toUpperCase() === 'FVG' ? 0 : 1) - (String(b.type).toUpperCase() === 'FVG' ? 0 : 1) || (toNum(a.touch_pct) ?? 99) - (toNum(b.touch_pct) ?? 99));
+  const candidate = candidates[0]; if (!candidate) return result;
+  const zoneLow = toNum(candidate.low); const zoneHigh = toNum(candidate.high); const swingHigh = toNum(candidate.swing_high); const swingLow = toNum(candidate.swing_low); const isSell = bias === 'BEARISH';
+  if (isSell ? zoneLow <= currentPrice : zoneHigh >= currentPrice) return result;
+  const entry = isSell ? zoneLow : zoneHigh;
+  const stopLoss = isSell ? Math.max(zoneHigh, swingHigh ?? zoneHigh) + Math.max(0.5, currentPrice * 0.0005) : Math.min(zoneLow, swingLow ?? zoneLow) - Math.max(0.5, currentPrice * 0.0005);
+  const risk = Math.abs(entry - stopLoss); if (!(risk > 0)) return rejectWith(result, 'INVALID_STOP', 'Structural stop invalid.');
+  const rawTargets = [...(Array.isArray(ltf.liquidity_targets) ? ltf.liquidity_targets : []), result.dol_level].map(toNum).filter((value) => value != null);
+  const targets = [...new Set(rawTargets)].filter((target) => isSell ? target < entry : target > entry).sort((a, b) => isSell ? b - a : a - b);
+  const tp1 = targets.find((target) => Math.abs(target - entry) / risk >= 1.70); if (tp1 == null) return rejectWith(result, 'RR_TOO_LOW', 'No liquidity target gives at least 1.70R.');
+  const further = targets.filter((target) => isSell ? target < tp1 : target > tp1); const rrTp1 = Math.abs(tp1 - entry) / risk;
+  return { ...result, action: isSell ? 'SELL_LIMIT' : 'BUY_LIMIT', reason_code: 'SETUP_PROMOTED_FROM_CANDIDATE', grade: rrTp1 >= 2.5 ? 'A' : 'B', entry: round(entry), stop_loss: round(stopLoss), tp1: round(tp1), tp2: further[0] == null ? null : round(further[0]), tp3: further[1] == null ? null : round(further[1]), risk: round(risk), rr_tp1: round(rrTp1), confidence: 'HIGH', poi_zone_low: round(zoneLow), poi_zone_high: round(zoneHigh), dol_level: round(tp1), expiry_hours: result.expiry_hours ?? 24, fail_reasons: [], reason: 'Valid fresh 1H POI promoted and validated by JavaScript R:R engine.' };
+}
+
 export async function analyzeChartImages(symbol, chart1d, chart4h, chart1h) {
   const active = await session();
   const catalog = await request(`${API}/models`, { headers: { accept: 'application/json' } }, active.accessToken, 'Model check');
@@ -87,5 +120,5 @@ export async function analyzeChartImages(symbol, chart1d, chart4h, chart1h) {
   if (!model) throw new Error('No eligible ChatGPT model is available.');
   const payload = { model, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 1D, 4H and 1H charts now.' }, { type: 'input_image', image_url: chart1d, detail: 'auto' }, { type: 'input_image', image_url: chart4h, detail: 'auto' }, { type: 'input_image', image_url: chart1h, detail: 'auto' }] }] };
   const text = await requestStream(`${API}/responses`, payload, active.accessToken);
-  return extract(text);
+  return promoteFromCandidates(extract(text));
 }

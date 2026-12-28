@@ -9,7 +9,7 @@ import { beginChatGPTSignIn, completeChatGPTSignIn, getChatGPTConnection } from 
 const MARKETS = [{ label: 'XAUUSD', symbol: 'OANDA:XAUUSD' }, { label: 'BTCUSD', symbol: 'BITSTAMP:BTCUSD' }, { label: 'XAGUSD', symbol: 'OANDA:XAGUSD' }, { label: 'GBPUSD', symbol: 'OANDA:GBPUSD' }];
 
 function chartUrl(symbol, interval, nonce) {
-  const params = new URLSearchParams({ symbol, interval, theme: 'dark', style: '1', timezone: 'Etc/UTC', hide_side_toolbar: '0', allow_symbol_change: '0', _capture: String(nonce) });
+  const params = new URLSearchParams({ symbol, interval, theme: 'dark', style: '1', timezone: 'Etc/UTC', hide_side_toolbar: '1', hide_top_toolbar: '1', hide_legend: '1', allow_symbol_change: '0', _capture: String(nonce) });
   return `https://www.tradingview.com/widgetembed/?${params.toString()}`;
 }
 
@@ -21,7 +21,7 @@ function ChartPanel({ market, label, interval, nonce, viewRef, onLoaded }) {
   const source = useMemo(() => ({ uri: chartUrl(market.symbol, interval, nonce) }), [market.symbol, interval, nonce]);
   return <View style={styles.chartCard}>
     <View style={styles.chartTitle}><Text style={styles.chartTitleText}>{market.label}</Text><Text style={styles.chartTimeframe}>{label}</Text></View>
-    <ViewShot ref={viewRef} style={styles.shot} options={{ format: 'jpg', quality: 0.48, width: 900, height: 620, result: 'data-uri' }}>
+    <ViewShot ref={viewRef} style={styles.shot} options={{ format: 'jpg', quality: 0.8, width: 1400, height: 900, result: 'data-uri' }}>
       <WebView key={`${market.symbol}-${interval}-${nonce}`} source={source} style={styles.chart} javaScriptEnabled domStorageEnabled onLoadEnd={() => onLoaded(interval)} />
     </ViewShot>
   </View>;
@@ -86,7 +86,7 @@ export default function App() {
         captureTask.current = null;
         task.reject(error);
       }
-    }, 2600);
+    }, 4000);
   };
   const analyze = async () => {
     if (!chartReady) { setAnalysis({ error: 'The live chart is still loading. Wait a moment, then analyze.' }); return; }

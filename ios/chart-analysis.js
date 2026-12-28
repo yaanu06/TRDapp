@@ -90,10 +90,32 @@ const toNum = (value) => Number.isFinite(Number(value)) ? Number(value) : null;
 const round = (value, digits = 2) => Math.round(value * (10 ** digits)) / (10 ** digits);
 const rejectWith = (result, code, reason) => ({ ...result, action: 'NO_TRADE', reason_code: code, grade: 'REJECTED', entry: null, stop_loss: null, tp1: null, tp2: null, tp3: null, risk: 0, rr_tp1: null, reason: reason || result.reason });
 
+function normalizeFields(result) {
+  const normalized = { ...result };
+  for (const key of ['reason', 'notes', 'watch_next']) {
+    if (Array.isArray(normalized[key]) && normalized[key].every((value) => typeof value === 'string')) normalized[key] = normalized[key].join(' ');
+  }
+  return normalized;
+}
+
+function finalizeExistingSetup(result) {
+  const action = String(result.action || '').toUpperCase();
+  const entry = toNum(result.entry); const stopLoss = toNum(result.stop_loss); const tp1 = toNum(result.tp1);
+  if (entry == null || stopLoss == null || tp1 == null) return rejectWith(result, 'INVALID_LEVELS', 'Entry, stop-loss and TP1 must be numeric.');
+  if (action === 'SELL_LIMIT' && !(stopLoss > entry && entry > tp1)) return rejectWith(result, 'INVALID_LEVELS', 'SELL_LIMIT levels must satisfy stop_loss > entry > tp1.');
+  if (action === 'BUY_LIMIT' && !(stopLoss < entry && entry < tp1)) return rejectWith(result, 'INVALID_LEVELS', 'BUY_LIMIT levels must satisfy stop_loss < entry < tp1.');
+  const risk = Math.abs(entry - stopLoss);
+  if (!(risk > 0)) return rejectWith(result, 'INVALID_STOP', 'Risk must be greater than zero.');
+  const rrTp1 = Math.abs(tp1 - entry) / risk;
+  if (rrTp1 < 1.70) return rejectWith(result, 'RR_TOO_LOW', 'TP1 is below the required 1.70R.');
+  return { ...result, risk: round(risk), rr_tp1: round(rrTp1) };
+}
+
 function promoteFromCandidates(result) {
   const ltf = result.ltf_confirmation || {};
   const currentPrice = toNum(ltf.current_price);
-  const bias = String(result.htf_context?.directional_bias || '').toUpperCase();
+  const htf = result.htf_context || {};
+  const bias = String(htf.directional_bias ?? (String(htf.alignment || '').includes('BEARISH') ? 'BEARISH' : String(htf.alignment || '').includes('BULLISH') ? 'BULLISH' : htf.daily_bias ?? htf.four_hour_bias) || '').toUpperCase();
   if (currentPrice == null || !['BEARISH', 'BULLISH'].includes(bias)) return result;
   const candidates = (Array.isArray(ltf.poi_candidates) ? ltf.poi_candidates : []).filter((candidate) => {
     const low = toNum(candidate.low); const high = toNum(candidate.high); const touchPct = toNum(candidate.touch_pct);
@@ -106,7 +128,8 @@ function promoteFromCandidates(result) {
   const entry = isSell ? zoneLow : zoneHigh;
   const stopLoss = isSell ? Math.max(zoneHigh, swingHigh ?? zoneHigh) + Math.max(0.5, currentPrice * 0.0005) : Math.min(zoneLow, swingLow ?? zoneLow) - Math.max(0.5, currentPrice * 0.0005);
   const risk = Math.abs(entry - stopLoss); if (!(risk > 0)) return rejectWith(result, 'INVALID_STOP', 'Structural stop invalid.');
-  const rawTargets = [...(Array.isArray(ltf.liquidity_targets) ? ltf.liquidity_targets : []), result.dol_level].map(toNum).filter((value) => value != null);
+  const levelOf = (target) => typeof target === 'number' ? target : target?.level;
+  const rawTargets = [...(Array.isArray(ltf.liquidity_targets) ? ltf.liquidity_targets : []), result.dol_level].map(levelOf).map(toNum).filter((value) => value != null);
   const targets = [...new Set(rawTargets)].filter((target) => isSell ? target < entry : target > entry).sort((a, b) => isSell ? b - a : a - b);
   const tp1 = targets.find((target) => Math.abs(target - entry) / risk >= 1.70); if (tp1 == null) return rejectWith(result, 'RR_TOO_LOW', 'No liquidity target gives at least 1.70R.');
   const further = targets.filter((target) => isSell ? target < tp1 : target > tp1); const rrTp1 = Math.abs(tp1 - entry) / risk;
@@ -120,5 +143,6 @@ export async function analyzeChartImages(symbol, chart1d, chart4h, chart1h) {
   if (!model) throw new Error('No eligible ChatGPT model is available.');
   const payload = { model, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 1D, 4H and 1H charts now.' }, { type: 'input_image', image_url: chart1d, detail: 'auto' }, { type: 'input_image', image_url: chart4h, detail: 'auto' }, { type: 'input_image', image_url: chart1h, detail: 'auto' }] }] };
   const text = await requestStream(`${API}/responses`, payload, active.accessToken);
-  return promoteFromCandidates(extract(text));
+  const raw = normalizeFields(extract(text));
+  return raw.action === 'SELL_LIMIT' || raw.action === 'BUY_LIMIT' ? finalizeExistingSetup(raw) : promoteFromCandidates(raw);
 }

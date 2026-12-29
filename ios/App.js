@@ -6,7 +6,19 @@ import { WebView } from 'react-native-webview';
 import { analyzeChartImages } from './chart-analysis';
 import { beginChatGPTSignIn, completeChatGPTSignIn, getChatGPTConnection } from './chatgpt-oauth';
 
-const MARKETS = [{ label: 'XAUUSD', symbol: 'OANDA:XAUUSD' }, { label: 'BTCUSD', symbol: 'BITSTAMP:BTCUSD' }, { label: 'XAGUSD', symbol: 'OANDA:XAGUSD' }, { label: 'GBPUSD', symbol: 'OANDA:GBPUSD' }];
+const MARKETS = [
+  { label: 'XAUUSD', symbol: 'OANDA:XAUUSD' },
+  { label: 'BTCUSD', symbol: 'BITSTAMP:BTCUSD' },
+  { label: 'XAGUSD', symbol: 'OANDA:XAGUSD' },
+  { label: 'GBPUSD', symbol: 'OANDA:GBPUSD' },
+  { label: 'EURUSD', symbol: 'OANDA:EURUSD' },
+  { label: 'USDJPY', symbol: 'OANDA:USDJPY' },
+  { label: 'AUDUSD', symbol: 'OANDA:AUDUSD' },
+  { label: 'NZDUSD', symbol: 'OANDA:NZDUSD' },
+  { label: 'EURGBP', symbol: 'OANDA:EURGBP' },
+  { label: 'EURJPY', symbol: 'OANDA:EURJPY' },
+  { label: 'GBPJPY', symbol: 'OANDA:GBPJPY' }
+];
 
 function chartUrl(symbol, interval, nonce) {
   const params = new URLSearchParams({ symbol, interval, theme: 'dark', style: '1', timezone: 'Etc/UTC', hide_side_toolbar: '1', hide_top_toolbar: '1', hide_legend: '1', allow_symbol_change: '0', _capture: String(nonce) });

@@ -64,6 +64,12 @@ async function requestStream(url, payload, token) {
   return text;
 }
 
+function supportsVision(model) {
+  const inputs = model?.input_modalities || model?.modalities?.input || model?.capabilities?.input_modalities || [];
+  if (Array.isArray(inputs) && inputs.some((value) => String(value).toLowerCase().includes('image'))) return true;
+  return /vision|omni|gpt-4o|gpt-5|gpt-6/i.test(String(model?.slug || model?.id || ''));
+}
+
 async function session() {
   const raw = await SecureStore.getItemAsync(SESSION_KEY);
   if (!raw) throw new Error('Connect ChatGPT first.');
@@ -100,6 +106,13 @@ function normalizeFields(result) {
 
 function finalizeExistingSetup(result) {
   const action = String(result.action || '').toUpperCase();
+  const candidates = Array.isArray(result.ltf_confirmation?.poi_candidates) ? result.ltf_confirmation.poi_candidates : [];
+  const selectedPoi = candidates.find((candidate) => candidate.selected === true) || (candidates.length === 1 ? candidates[0] : null);
+  if (selectedPoi) {
+    const touchPct = toNum(selectedPoi.touch_pct);
+    const fresh = selectedPoi.touched === false || (touchPct != null && touchPct <= 20);
+    if (selectedPoi.after_displacement !== true || !fresh) return rejectWith(result, 'POI_MITIGATED', 'The selected POI is touched beyond the allowed mitigation threshold.');
+  }
   const entry = toNum(result.entry); const stopLoss = toNum(result.stop_loss); const tp1 = toNum(result.tp1);
   if (entry == null || stopLoss == null || tp1 == null) return rejectWith(result, 'INVALID_LEVELS', 'Entry, stop-loss and TP1 must be numeric.');
   if (action === 'SELL_LIMIT' && !(stopLoss > entry && entry > tp1)) return rejectWith(result, 'INVALID_LEVELS', 'SELL_LIMIT levels must satisfy stop_loss > entry > tp1.');
@@ -111,36 +124,11 @@ function finalizeExistingSetup(result) {
   return { ...result, risk: round(risk), rr_tp1: round(rrTp1) };
 }
 
-function promoteFromCandidates(result) {
-  const ltf = result.ltf_confirmation || {};
-  const currentPrice = toNum(ltf.current_price);
-  const htf = result.htf_context || {};
-  const fallbackBias = String(htf.alignment || '').includes('BEARISH') ? 'BEARISH' : String(htf.alignment || '').includes('BULLISH') ? 'BULLISH' : (htf.daily_bias ?? htf.four_hour_bias);
-  const bias = String(htf.directional_bias ?? fallbackBias ?? '').toUpperCase();
-  if (currentPrice == null || !['BEARISH', 'BULLISH'].includes(bias)) return result;
-  const candidates = (Array.isArray(ltf.poi_candidates) ? ltf.poi_candidates : []).filter((candidate) => {
-    const low = toNum(candidate.low); const high = toNum(candidate.high); const touchPct = toNum(candidate.touch_pct);
-    return String(candidate.tf || '').toUpperCase() === '1H' && low != null && high != null && high > low && candidate.after_displacement === true && (candidate.touched === false || (touchPct != null && touchPct <= 20));
-  });
-  candidates.sort((a, b) => (String(a.type).toUpperCase() === 'FVG' ? 0 : 1) - (String(b.type).toUpperCase() === 'FVG' ? 0 : 1) || (toNum(a.touch_pct) ?? 99) - (toNum(b.touch_pct) ?? 99));
-  const candidate = candidates[0]; if (!candidate) return result;
-  const zoneLow = toNum(candidate.low); const zoneHigh = toNum(candidate.high); const swingHigh = toNum(candidate.swing_high); const swingLow = toNum(candidate.swing_low); const isSell = bias === 'BEARISH';
-  if (isSell ? zoneLow <= currentPrice : zoneHigh >= currentPrice) return result;
-  const entry = isSell ? zoneLow : zoneHigh;
-  const stopLoss = isSell ? Math.max(zoneHigh, swingHigh ?? zoneHigh) + Math.max(0.5, currentPrice * 0.0005) : Math.min(zoneLow, swingLow ?? zoneLow) - Math.max(0.5, currentPrice * 0.0005);
-  const risk = Math.abs(entry - stopLoss); if (!(risk > 0)) return rejectWith(result, 'INVALID_STOP', 'Structural stop invalid.');
-  const levelOf = (target) => typeof target === 'number' ? target : target?.level;
-  const rawTargets = [...(Array.isArray(ltf.liquidity_targets) ? ltf.liquidity_targets : []), result.dol_level].map(levelOf).map(toNum).filter((value) => value != null);
-  const targets = [...new Set(rawTargets)].filter((target) => isSell ? target < entry : target > entry).sort((a, b) => isSell ? b - a : a - b);
-  const tp1 = targets.find((target) => Math.abs(target - entry) / risk >= 1.70); if (tp1 == null) return rejectWith(result, 'RR_TOO_LOW', 'No liquidity target gives at least 1.70R.');
-  const further = targets.filter((target) => isSell ? target < tp1 : target > tp1); const rrTp1 = Math.abs(tp1 - entry) / risk;
-  return { ...result, action: isSell ? 'SELL_LIMIT' : 'BUY_LIMIT', reason_code: 'SETUP_PROMOTED_FROM_CANDIDATE', grade: rrTp1 >= 2.5 ? 'A' : 'B', entry: round(entry), stop_loss: round(stopLoss), tp1: round(tp1), tp2: further[0] == null ? null : round(further[0]), tp3: further[1] == null ? null : round(further[1]), risk: round(risk), rr_tp1: round(rrTp1), confidence: 'HIGH', poi_zone_low: round(zoneLow), poi_zone_high: round(zoneHigh), dol_level: round(tp1), expiry_hours: result.expiry_hours ?? 24, fail_reasons: [], reason: 'Valid fresh 1H POI promoted and validated by JavaScript R:R engine.' };
-}
-
 export async function analyzeChartImages(symbol, chart1d, chart4h, chart1h) {
   const active = await session();
   const catalog = await request(`${API}/models`, { headers: { accept: 'application/json' } }, active.accessToken, 'Model check');
-  const model = catalog.models?.find((item) => item.visibility === 'list')?.slug;
+  const listed = (catalog.models || []).filter((item) => item.visibility === 'list');
+  const model = (listed.find(supportsVision) || listed[0])?.slug;
   if (!model) throw new Error('No eligible ChatGPT model is available.');
   const payload = { model, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 1D, 4H and 1H charts now.' }, { type: 'input_image', image_url: chart1d, detail: 'auto' }, { type: 'input_image', image_url: chart4h, detail: 'auto' }, { type: 'input_image', image_url: chart1h, detail: 'auto' }] }] };
   const text = await requestStream(`${API}/responses`, payload, active.accessToken);

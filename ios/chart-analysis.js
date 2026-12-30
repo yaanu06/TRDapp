@@ -7,7 +7,7 @@ const KEYS = ['action', 'reason_code', 'grade', 'entry', 'stop_loss', 'tp1', 'tp
 
 const instructions = (symbol) => `You are a market-structure extractor and pending-limit setup proposer for ${symbol}. Attached images: image 1 is 1D macro bias, image 2 is 4H structure, and image 3 is 1H entry. Use only visible chart facts. Do not calculate final R:R; the app validates R:R in JavaScript.
 
-Definitions: A 1H POI is valid if price has not closed through it. Wick mitigation up to 20% of zone height is acceptable. Prefer the first retest after displacement. If the first POI was mitigated but held, you may use the next fresh POI from the most recent displacement leg. Setup A is a 4H impulse/break aligned with 1D plus a matching fresh 1H FVG/order block. Setup B is a 4H liquidity sweep/rejection plus opposing 1H displacement break plus a fresh matching POI. Do not reject solely because exact 1.70R cannot be verified from pixels; output structural levels and let JavaScript validate R:R. List multiple visible liquidity targets in liquidity_targets. Never move entry deeper only to manufacture R:R.
+Definitions: A 1H POI is valid if price has not closed through it. Wick mitigation up to 20% of zone height is acceptable. Prefer the first retest after displacement. If the first POI was mitigated but held, you may use the next fresh POI from the most recent displacement leg. Setup A is a 4H impulse/break aligned with 1D plus a matching fresh 1H FVG/order block. Setup B is a 4H liquidity sweep/rejection plus opposing 1H displacement break plus a fresh matching POI. You, the AI, must select the best setup, POI, entry, stop_loss, tp1, tp2, and tp3. Do not reject solely because exact 1.70R cannot be verified from pixels; output your selected structural levels and let JavaScript validate R:R. List multiple visible liquidity targets in liquidity_targets. Never move entry deeper only to manufacture R:R.
 
 Inside ltf_confirmation always include current_price, poi_candidates, and liquidity_targets. poi_candidates must be an array of objects with tf, type, low, high, touched, touch_pct, after_displacement, swing_high, and swing_low. If a valid setup exists, set action to SELL_LIMIT or BUY_LIMIT and fill the trade fields. If no valid setup exists, set action to NO_TRADE but still fill candidate and liquidity fields when visible.
 
@@ -145,5 +145,5 @@ export async function analyzeChartImages(symbol, chart1d, chart4h, chart1h) {
   const payload = { model, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 1D, 4H and 1H charts now.' }, { type: 'input_image', image_url: chart1d, detail: 'auto' }, { type: 'input_image', image_url: chart4h, detail: 'auto' }, { type: 'input_image', image_url: chart1h, detail: 'auto' }] }] };
   const text = await requestStream(`${API}/responses`, payload, active.accessToken);
   const raw = normalizeFields(extract(text));
-  return raw.action === 'SELL_LIMIT' || raw.action === 'BUY_LIMIT' ? finalizeExistingSetup(raw) : promoteFromCandidates(raw);
+  return raw.action === 'SELL_LIMIT' || raw.action === 'BUY_LIMIT' ? finalizeExistingSetup(raw) : raw;
 }

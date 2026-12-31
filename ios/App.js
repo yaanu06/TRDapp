@@ -107,7 +107,8 @@ export default function App() {
       const image1d = await captureInterval('1D');
       const image4h = await captureInterval('240');
       const image1h = await captureInterval('60');
-      setAnalysis(await analyzeChartImages(market.label, image1d, image4h, image1h));
+      const image15m = await captureInterval('15');
+      setAnalysis(await analyzeChartImages(market.label, image1d, image4h, image1h, image15m));
     } catch (error) { setAnalysis({ error: error.message || 'Analysis could not complete.' }); }
     finally { setAnalyzing(false); }
   };

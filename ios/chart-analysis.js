@@ -121,16 +121,22 @@ function finalizeExistingSetup(result) {
   if (!(risk > 0)) return rejectWith(result, 'INVALID_STOP', 'Risk must be greater than zero.');
   const rrTp1 = Math.abs(tp1 - entry) / risk;
   if (rrTp1 < 1.70) return rejectWith(result, 'RR_TOO_LOW', 'TP1 is below the required 1.70R.');
+  const currentPrice = toNum(result.ltf_confirmation?.current_price);
+  if (currentPrice != null) {
+    const remaining = Math.abs(tp1 - currentPrice);
+    if ((action === 'BUY_LIMIT' && currentPrice >= tp1) || (action === 'SELL_LIMIT' && currentPrice <= tp1) || remaining < risk) return rejectWith(result, 'SETUP_STALE_NEAR_TARGET', 'Price has reached or is too close to TP1 before entry; setup is stale.');
+  }
   return { ...result, risk: round(risk), rr_tp1: round(rrTp1) };
 }
 
-export async function analyzeChartImages(symbol, chart1d, chart4h, chart1h) {
+export async function analyzeChartImages(symbol, chart1d, chart4h, chart1h, chart15m) {
   const active = await session();
   const catalog = await request(`${API}/models`, { headers: { accept: 'application/json' } }, active.accessToken, 'Model check');
   const listed = (catalog.models || []).filter((item) => item.visibility === 'list');
   const model = (listed.find(supportsVision) || listed[0])?.slug;
   if (!model) throw new Error('No eligible ChatGPT model is available.');
-  const payload = { model, instructions: instructions(symbol), input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 1D, 4H and 1H charts now.' }, { type: 'input_image', image_url: chart1d, detail: 'auto' }, { type: 'input_image', image_url: chart4h, detail: 'auto' }, { type: 'input_image', image_url: chart1h, detail: 'auto' }] }] };
+  const refinementRule = `Use 4H and 1H for structure and 15M only for entry refinement. If a prior POI has already been missed, price has reached its target, or price is already beyond the proposed entry, do not repeat that old zone. Find the newest fresh 15M FVG or order block created by the latest confirmed displacement, inside or consistent with the 1H structure, and propose a re-entry only if it has not been mitigated. If no fresh re-entry POI exists, return NO_TRADE. If current price is within one risk unit of TP1 before entry, return NO_TRADE as stale. Keep the exact 23-key JSON contract.`;
+  const payload = { model, instructions: `${instructions(symbol)}\n\n${refinementRule}`, input: [{ role: 'user', content: [{ type: 'input_text', text: 'Analyze the attached 1D, 4H, 1H and 15M charts now.' }, { type: 'input_image', image_url: chart1d, detail: 'auto' }, { type: 'input_image', image_url: chart4h, detail: 'auto' }, { type: 'input_image', image_url: chart1h, detail: 'auto' }, { type: 'input_image', image_url: chart15m, detail: 'auto' }] }] };
   const text = await requestStream(`${API}/responses`, payload, active.accessToken);
   const raw = normalizeFields(extract(text));
   return raw.action === 'SELL_LIMIT' || raw.action === 'BUY_LIMIT' ? finalizeExistingSetup(raw) : raw;
